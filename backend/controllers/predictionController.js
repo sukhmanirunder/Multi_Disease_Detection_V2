@@ -1,6 +1,11 @@
 const Prediction = require("../models/Prediction");
+const User = require("../models/User");
 const mongoose = require("mongoose");
 const axios = require("axios");
+const {
+  buildReportPdf,
+  buildReportFilename,
+} = require("../utils/pdfReport");
 
 const ML_SERVICE_URL = process.env.ML_SERVICE_URL || "http://127.0.0.1:8000";
 
@@ -134,6 +139,51 @@ const getPredictionById = async (req, res) => {
 
 
 // =========================================================
+// DOWNLOAD PREDICTION REPORT (PDF)
+// =========================================================
+
+const downloadPredictionReport = async (req, res) => {
+  try {
+    const userId = req.user.userId;
+    const id = req.params.id;
+
+    if (!mongoose.Types.ObjectId.isValid(id)) {
+      return res.status(400).json({
+        success: false,
+        message: "Invalid prediction id.",
+      });
+    }
+
+    const prediction = await Prediction.findOne({ _id: id, userId });
+
+    if (!prediction) {
+      return res.status(404).json({
+        success: false,
+        message: "Prediction not found.",
+      });
+    }
+
+    const user = await User.findById(userId).select("name email");
+    const pdf = await buildReportPdf({ prediction, user });
+    const filename = buildReportFilename(prediction);
+
+    res.setHeader("Content-Type", "application/pdf");
+    res.setHeader("Content-Disposition", `attachment; filename="${filename}"`);
+    res.setHeader("Content-Length", pdf.length);
+    res.setHeader("Cache-Control", "private, no-store");
+
+    return res.send(pdf);
+  } catch (error) {
+    console.error("PDF Report Error:", error.message);
+    return res.status(500).json({
+      success: false,
+      message: "Could not generate the PDF report.",
+    });
+  }
+};
+
+
+// =========================================================
 // SCREEN PREDICTION — proxies the adaptive screening flow
 // to the FastAPI ML service
 // =========================================================
@@ -202,5 +252,6 @@ module.exports = {
   savePrediction,
   getPredictions,
   getPredictionById,
+  downloadPredictionReport,
   screenPrediction,
 };

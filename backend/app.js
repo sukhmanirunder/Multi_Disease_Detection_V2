@@ -11,7 +11,7 @@ const app = express();
 
 // Middlewares
 app.use(express.json());
-app.use(cors());
+app.use(cors({ exposedHeaders: ["Content-Disposition"] }));
 app.use(helmet());
 app.use(morgan("dev"));
 

@@ -1,12 +1,21 @@
 import { useEffect, useState } from "react";
 import { Link } from "react-router-dom";
 import api from "../services/api";
-import { Clock, ArrowLeft } from "lucide-react";
+import downloadPredictionReport from "../utils/downloadPredictionReport";
+import {
+  AlertCircle,
+  ArrowLeft,
+  Clock,
+  Download,
+  Loader2,
+} from "lucide-react";
 
 export default function History() {
   const [items, setItems] = useState([]);
   const [loading, setLoading] = useState(true);
   const [filter, setFilter] = useState("all");
+  const [downloadingId, setDownloadingId] = useState(null);
+  const [downloadError, setDownloadError] = useState("");
 
   useEffect(() => {
     api
@@ -26,10 +35,32 @@ export default function History() {
       High:     { bg: "#FEE2E2", text: "#B42332" },
     }[level] || { bg: "#F5FAF9", text: "#334155" });
 
+  const normalizeDisease = (value) =>
+    String(value || "")
+      .toLowerCase()
+      .trim()
+      .replace(/[\s-]+/g, "_");
+
   const filtered =
     filter === "all"
       ? items
-      : items.filter((i) => i.disease?.toLowerCase() === filter);
+      : items.filter((i) => normalizeDisease(i.disease) === filter);
+
+  const handleDownload = async (item) => {
+    setDownloadingId(item._id);
+    setDownloadError("");
+
+    try {
+      await downloadPredictionReport(item._id, "MediScan-Report.pdf");
+    } catch (err) {
+      console.error(err);
+      setDownloadError(
+        "Could not download that report. Please try again in a moment."
+      );
+    } finally {
+      setDownloadingId(null);
+    }
+  };
 
   return (
     <div className="min-h-screen bg-pagebg px-6 py-8">
@@ -72,6 +103,16 @@ export default function History() {
             </button>
           ))}
         </div>
+
+        {downloadError && (
+          <div
+            role="alert"
+            className="mb-4 flex items-start gap-2 rounded-xl border border-red-200 bg-red-50 px-4 py-3 text-sm text-riskHigh"
+          >
+            <AlertCircle size={17} className="mt-0.5 shrink-0" />
+            <p>{downloadError}</p>
+          </div>
+        )}
 
         {/* Content */}
         {loading ? (
@@ -127,6 +168,22 @@ export default function History() {
                         ? `${(item.probability * 100).toFixed(1)}%`
                         : "—"}
                     </p>
+                    <button
+                      type="button"
+                      onClick={() => handleDownload(item)}
+                      disabled={downloadingId === item._id}
+                      aria-label={`Download PDF report for ${
+                        item.disease || "this screening"
+                      }`}
+                      className="mt-3 inline-flex items-center gap-1.5 whitespace-nowrap rounded-lg border border-border px-2.5 py-1.5 text-xs font-semibold text-teal transition hover:border-teal hover:bg-mint disabled:cursor-wait disabled:opacity-60"
+                    >
+                      {downloadingId === item._id ? (
+                        <Loader2 size={14} className="animate-spin" />
+                      ) : (
+                        <Download size={14} />
+                      )}
+                      {downloadingId === item._id ? "Preparing…" : "Download PDF"}
+                    </button>
                   </div>
                 </div>
               );

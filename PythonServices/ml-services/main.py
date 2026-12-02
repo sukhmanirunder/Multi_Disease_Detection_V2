@@ -1,4 +1,5 @@
 from pathlib import Path
+import gdown
 from typing import Literal, Optional, Union
 from symptom_analyzer.analyzer import analyzer
 import joblib
@@ -10,9 +11,19 @@ from disease_config import get_disease_config, get_question_order
 from session_store import create_session, get_session, update_session, delete_session
 
 app = FastAPI(title="MediScan Multi-Disease API", version="2.0.0")
+# --- DOWNLOAD MODELS FROM GOOGLE DRIVE ON STARTUP ---
+MODELS_DIR = Path("models")
+MODELS_DIR.mkdir(exist_ok=True)
 
+# Replace this with your Google Drive Folder ID
+GDRIVE_FOLDER_ID = "1w9CROJ89psfbBTFvrwWxH9eyitqQXkQ6"
+if not (MODELS_DIR / "diabetes_model.pkl").exists():
+    print("Downloading models from Google Drive...")
+    url = f"https://drive.google.com/drive/folders/{GDRIVE_FOLDER_ID}"
+    gdown.download_folder(url, output=str(MODELS_DIR), quiet=False, use_cookies=False)
+    print("Models downloaded!")
 # =========================================================
-# MODEL PATHS & LOADING (FIXED)
+# MODEL PATHS & LOADING
 # =========================================================
 
 # 1. Diabetes Complete
@@ -29,6 +40,11 @@ diabetes_basic_model = joblib.load(DIABETES_BASIC_PATH)
 HEART_MODEL_PATH = Path("models/heart_model.pkl")
 if not HEART_MODEL_PATH.exists(): raise FileNotFoundError("Missing heart_model.pkl")
 heart_model = joblib.load(HEART_MODEL_PATH)
+
+# 4. Heart Basic
+HEART_BASIC_PATH = Path("models/Basic_model.pkl")
+if not HEART_BASIC_PATH.exists(): raise FileNotFoundError("Missing Base_model.pkl")
+heart_basic_model = joblib.load(HEART_BASIC_PATH)
 
 print("✅ All ML Models Loaded Successfully")
 
@@ -67,11 +83,26 @@ class HeartInput(BaseModel):
     Oldpeak: float
     ST_Slope: Literal["Up", "Flat", "Down"]
 
+class BasicHeartInput(BaseModel):
+    Age: int
+    Sex: Literal["M", "F"]
+    ChestPainType: Literal["ATA", "NAP", "ASY", "TA"]
+    RestingBP: float
+    MaxHR: float
+    ExerciseAngina: Literal["N", "Y"]
+
 class ScreenRequest(BaseModel):
     session_id: Optional[str] = None
     message: Optional[str] = None
     feature_value: Optional[Union[int, float, str]] = None
     mode: Optional[str] = None
+
+# =========================================================
+# HEALTH CHECK (Fixes the 404 Error)
+# =========================================================
+@app.get("/health")
+def health_check():
+    return {"status": "healthy"}
 
 # =========================================================
 # PREDICTION FUNCTIONS
@@ -107,20 +138,18 @@ def predict_basic_diabetes(data: BasicDiabetesInput):
 @app.post("/predict/heart")
 def predict_heart(data: HeartInput):
     try:
-        # Use model_dump() to get the exact column names from the Pydantic model
         df = pd.DataFrame([data.model_dump()])
-        
         prob = float(heart_model.predict_proba(df)[0][1])
-        
-        return {
-            "disease": "Heart Disease", 
-            "mode": "complete", 
-            "prediction": int(prob >= 0.5), 
-            "probability": round(prob, 4), 
-            "riskLevel": get_risk_level(prob), 
-            "modelName": "Random Forest", 
-            "modelVersion": "2.0"
-        }
+        return {"disease": "Heart Disease", "mode": "complete", "prediction": int(prob >= 0.5), "probability": round(prob, 4), "riskLevel": get_risk_level(prob), "modelName": "Random Forest", "modelVersion": "2.0"}
+    except Exception as e: 
+        raise HTTPException(500, str(e))
+
+@app.post("/predict/heart/basic")
+def predict_basic_heart(data: BasicHeartInput):
+    try:
+        df = pd.DataFrame([data.model_dump()])
+        prob = float(heart_basic_model.predict_proba(df)[0][1])
+        return {"disease": "Heart Disease", "mode": "basic", "prediction": int(prob >= 0.5), "probability": round(prob, 4), "riskLevel": get_risk_level(prob), "modelName": "Random Forest", "modelVersion": "1.0-basic"}
     except Exception as e: 
         raise HTTPException(500, str(e))
 
@@ -224,7 +253,10 @@ def screen(data: ScreenRequest):
         elif disease == "diabetes" and mode == "complete":
             payload = DiabetesInput(**features)
             result = predict_diabetes(payload)
-        elif disease == "heart_disease":
+        elif disease == "heart_disease" and mode == "basic":
+            payload = BasicHeartInput(**features)
+            result = predict_basic_heart(payload)
+        elif disease == "heart_disease" and mode == "complete":
             payload = HeartInput(**features)
             result = predict_heart(payload)
         else:

@@ -5,6 +5,7 @@ const {
   savePrediction,
   getPredictions,
   getPredictionById,
+  downloadPredictionReport,
   screenPrediction,
 } = require("../controllers/predictionController");
 
@@ -17,6 +18,7 @@ router.get("/history", protect, getPredictions);   // alias for Dashboard
 
 router.post("/", protect, savePrediction);
 router.get("/", protect, getPredictions);
+router.get("/:id/report", protect, downloadPredictionReport);
 router.get("/:id", protect, getPredictionById);    // MUST be last
 
 module.exports = router;

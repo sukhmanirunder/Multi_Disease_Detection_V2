@@ -1,23 +1,58 @@
 import { useEffect, useState } from "react";
-import { Link } from "react-router-dom";
+import { Link, Navigate } from "react-router-dom"; 
 import { useAuth } from "../context/AuthContext";
 import api from "../services/api";
-import { Activity, Clock, TrendingUp } from "lucide-react";
+import downloadPredictionReport from "../utils/downloadPredictionReport";
+import {
+  Activity,
+  AlertCircle,
+  Clock,
+  Download,
+  Loader2,
+  TrendingUp,
+} from "lucide-react";
 
 export default function Dashboard() {
   const { user } = useAuth();
   const [recent, setRecent] = useState([]);
   const [loading, setLoading] = useState(true);
+  const [downloadingId, setDownloadingId] = useState(null);
+  const [downloadError, setDownloadError] = useState("");
 
+  // 1. HOOKS MUST GO FIRST (Before any if statements)
   useEffect(() => {
-    // Fetch prediction history (we'll build this endpoint next)
+    if (!user) return; // Don't fetch if no user
+    
     api.get("/predictions/history")
       .then((res) => setRecent(res.data.data.slice(0, 3)))
       .catch(() => setRecent([]))
       .finally(() => setLoading(false));
-  }, []);
+  }, [user]);
 
+  // 2. NOW WE CAN DO THE CHECKS
+   if (!user) return <Navigate to="/login" replace />;
+  
+  // 2. If profile is incomplete, force them to the form
+  if (user.isProfileComplete === false) {
+    return <Navigate to="/intake-form" replace />; 
+  }
   const firstName = user?.name?.split(" ")[0] || "there";
+
+  const handleDownload = async (item) => {
+    setDownloadingId(item._id);
+    setDownloadError("");
+
+    try {
+      await downloadPredictionReport(item._id, "MediScan-Report.pdf");
+    } catch (err) {
+      console.error(err);
+      setDownloadError(
+        "Could not download that report. Please try again in a moment."
+      );
+    } finally {
+      setDownloadingId(null);
+    }
+  };
 
   return (
     <div className="min-h-screen bg-pagebg px-6 py-8">
@@ -66,6 +101,16 @@ export default function Dashboard() {
 
         {/* Recent screenings */}
         <div>
+          {downloadError && (
+            <div
+              role="alert"
+              className="mb-4 flex items-start gap-2 rounded-xl border border-red-200 bg-red-50 px-4 py-3 text-sm text-riskHigh"
+            >
+              <AlertCircle size={17} className="mt-0.5 shrink-0" />
+              <p>{downloadError}</p>
+            </div>
+          )}
+
           <div className="flex items-center justify-between mb-4">
             <h2 className="text-xl font-bold text-navy">Recent Screenings</h2>
             {recent.length > 0 && (
@@ -87,7 +132,7 @@ export default function Dashboard() {
                 Start your first screening to see your health insights here.
               </p>
               <Link
-                to="/screen"
+                to="/Screen"
                 className="inline-block bg-teal text-white px-5 py-2 rounded-xl font-medium hover:opacity-90 transition"
               >
                 Start Screening
@@ -106,19 +151,37 @@ export default function Dashboard() {
                       {r.mode} mode · {new Date(r.createdAt).toLocaleDateString()}
                     </p>
                   </div>
-                  <span
-                    className="text-sm font-semibold px-3 py-1 rounded-full"
-                    style={{
-                      background:
-                        r.riskLevel === "High" ? "#FEE2E2" :
-                        r.riskLevel === "Moderate" ? "#FEF3C7" : "#E6F4EA",
-                      color:
-                        r.riskLevel === "High" ? "#B42332" :
-                        r.riskLevel === "Moderate" ? "#946200" : "#207544",
-                    }}
-                  >
-                    {r.riskLevel}
-                  </span>
+                  <div className="flex items-center gap-2">
+                    <button
+                      type="button"
+                      onClick={() => handleDownload(r)}
+                      disabled={downloadingId === r._id}
+                      aria-label={`Download PDF report for ${
+                        r.disease || "this screening"
+                      }`}
+                      className="inline-flex items-center gap-1 rounded-lg border border-border px-2.5 py-1.5 text-xs font-semibold text-teal transition hover:border-teal hover:bg-mint disabled:cursor-wait disabled:opacity-60"
+                    >
+                      {downloadingId === r._id ? (
+                        <Loader2 size={13} className="animate-spin" />
+                      ) : (
+                        <Download size={13} />
+                      )}
+                      PDF
+                    </button>
+                    <span
+                      className="text-sm font-semibold px-3 py-1 rounded-full"
+                      style={{
+                        background:
+                          r.riskLevel === "High" ? "#FEE2E2" :
+                          r.riskLevel === "Moderate" ? "#FEF3C7" : "#E6F4EA",
+                        color:
+                          r.riskLevel === "High" ? "#B42332" :
+                          r.riskLevel === "Moderate" ? "#946200" : "#207544",
+                      }}
+                    >
+                      {r.riskLevel}
+                    </span>
+                  </div>
                 </div>
               ))}
             </div>

@@ -2,14 +2,18 @@ import { BrowserRouter, Routes, Route } from "react-router-dom";
 import Navbar from "./components/Navbar";
 import ProtectedRoute from "./components/ProtectedRoute";
 
+// Public Pages
 import Landing from "./pages/Landing";
+import About from "./pages/About";
 import Login from "./pages/Login";
 import Register from "./pages/Register";
+
+// Protected Pages
 import Dashboard from "./pages/Dashboard";
-import Screen from "./pages/Screen";
+import Screen from "./pages/Screen"; // or ScreenV2 based on what you have
 import History from "./pages/History";
 import Profile from "./pages/Profile";
-import About from "./pages/About";
+import IntakeForm from "./pages/IntakeForm"; // 👈 IMPORT IT HERE
 
 export default function App() {
   return (
@@ -24,10 +28,11 @@ export default function App() {
 
         {/* Protected */}
         <Route element={<ProtectedRoute />}>
-          <Route path="/dashboard" element={<Dashboard />} />
-          <Route path="/screen"    element={<Screen />} />
-          <Route path="/history"   element={<History />} />
-          <Route path="/profile"   element={<Profile />} />
+          <Route path="/intake-form" element={<IntakeForm />} /> {/* 👈 ADD THIS ROUTE */}
+          <Route path="/dashboard"   element={<Dashboard />} />
+          <Route path="/screen"      element={<Screen />} />
+          <Route path="/history"     element={<History />} />
+          <Route path="/profile"     element={<Profile />} />
         </Route>
       </Routes>
     </BrowserRouter>

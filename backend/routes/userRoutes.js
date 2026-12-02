@@ -1,15 +1,11 @@
 const express = require("express");
-const protect = require("../middleware/authMiddleware");
-
 const router = express.Router();
 
-// Protected user profile route
-router.get("/profile", protect, (req, res) => {
-    res.status(200).json({
-        success: true,
-        message: "Protected profile route accessed successfully",
-        user: req.user
-    });
-});
+// 👇 This now points to the file we just created
+const { updateProfile, getProfile } = require("../controllers/userController");
+const protect = require("../middleware/authMiddleware");
+
+router.put("/profile", protect, updateProfile);
+router.get("/profile", protect, getProfile);
 
 module.exports = router;

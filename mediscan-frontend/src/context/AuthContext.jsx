@@ -52,6 +52,7 @@ export function AuthProvider({ children }) {
         login,
         register,
         logout,
+        setUser
       }}
     >
       {children}

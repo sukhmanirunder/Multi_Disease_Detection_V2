@@ -1,6 +1,7 @@
 const { OpenAI } = require("openai");
 const axios = require("axios");
 const Prediction = require("../models/Prediction");
+const User = require("../models/User");
 
 const ML_SERVICE_URL = process.env.ML_SERVICE_URL || "http://127.0.0.1:8000";
 
@@ -10,246 +11,202 @@ const groq = new OpenAI({
 });
 
 // =========================================================
-// DEMOGRAPHIC IMPUTATION LOGIC (For missing lab values)
+// DEMOGRAPHIC IMPUTATION LOGIC
 // =========================================================
-function fillMissingValues(features) {
-  const { Age, Sex } = features;
-  if (!Age || !Sex) return features;
+function fillMissingValues(features, user) {
+  if (!user || !user.age || !user.gender) return features;
 
-  // 1. Establish Defaults (Standard Clinical Medians)
-  let baseChol = 200;
-  let baseBP = 120;
-  let baseHR = 150;
+  const isMale = user.gender === "Male";
+  const age = user.age;
 
-  // 2. Use exact medians from your dataset (Females < 50)
-  // 3. Use clinical rules for older patients (BP goes up, HR goes down)
-  if (Sex === "F" && Age < 40) {
-    baseChol = 182; baseBP = 110; baseHR = 170;
-  } else if (Sex === "F" && Age >= 40 && Age < 50) {
-    baseChol = 223; baseBP = 120; baseHR = 150; 
-  } else if (Age >= 50 && Age < 60) {
-    baseChol = 210; baseBP = 130; baseHR = 140;
-  } else if (Age >= 60 && Age < 70) {
-    baseChol = 195; baseBP = 140; baseHR = 130;
-  } else if (Age >= 70) {
-    baseChol = 180; baseBP = 145; baseHR = 120;
+  // Convert empty strings to null first
+  for (const key in features) {
+    if (features[key] === "") features[key] = null;
   }
 
-  // Apply only if AI didn't get them from user
-  if (!features.Cholesterol) features.Cholesterol = baseChol;
-  if (!features.RestingBP) features.RestingBP = baseBP;
-  if (!features.MaxHR) features.MaxHR = baseHR;
-  
-  // Defaults for other missing features
-  if (!features.FastingBS) features.FastingBS = 0;
+  // 1. Impute Heart Disease Missing Values
+  if (features.RestingBP == null) {
+    features.RestingBP = age > 60 ? (isMale ? 145 : 150) : (isMale ? 130 : 125);
+  }
+  if (features.Cholesterol == null) {
+    features.Cholesterol = age > 50 ? (isMale ? 240 : 250) : (isMale ? 200 : 210);
+  }
+  if (features.MaxHR == null) {
+    features.MaxHR = age > 50 ? 130 : 160;
+  }
+  if (features.Oldpeak == null) features.Oldpeak = 0.0; 
+  if (features.FastingBS == null) features.FastingBS = 0;
   if (!features.RestingECG) features.RestingECG = "Normal";
-  if (!features.Oldpeak) features.Oldpeak = 0.0;
   if (!features.ST_Slope) features.ST_Slope = "Up";
+  if (!features.ChestPainType) features.ChestPainType = "ASY";
+  if (!features.ExerciseAngina) features.ExerciseAngina = "N";
+
+  // 2. Impute Diabetes Missing Values
+  if (features.HbA1c_level == null) {
+    features.HbA1c_level = age > 45 ? 6.2 : 5.6;
+  }
+  if (features.blood_glucose_level == null) {
+    features.blood_glucose_level = age > 45 ? 120 : 95;
+  }
 
   return features;
 }
 
-// Define the tools
-const tools = [
-  {
-    type: "function",
-    function: {
-      name: "run_basic_prediction",
-      description: "Run the diabetes prediction using ONLY basic features (no lab values). Use this if the user does NOT know their HbA1c or Glucose.",
-      parameters: {
-        type: "object",
-        properties: {
-          gender: { type: "string", enum: ["Male", "Female", "Other"] },
-          age: { type: "number" },
-          hypertension: { type: "number", enum: [0, 1], description: "0 = no, 1 = yes" },
-          heart_disease: { type: "number", enum: [0, 1], description: "0 = no, 1 = yes" },
-          smoking_history: { type: "string", enum: ["never", "former", "current", "ever", "not current"] },
-          bmi: { type: "number" },
-        },
-        required: ["gender", "age", "hypertension", "heart_disease", "smoking_history", "bmi"],
-      },
-    },
-  },
-  {
-    type: "function",
-    function: {
-      name: "run_complete_prediction",
-      description: "Run the diabetes prediction using COMPLETE features (with lab values). Use this if the user KNOWS their HbA1c and Glucose.",
-      parameters: {
-        type: "object",
-        properties: {
-          gender: { type: "string", enum: ["Male", "Female", "Other"] },
-          age: { type: "number" },
-          hypertension: { type: "number", enum: [0, 1] },
-          heart_disease: { type: "number", enum: [0, 1] },
-          smoking_history: { type: "string", enum: ["never", "former", "current", "ever", "not current"] },
-          bmi: { type: "number" },
-          HbA1c_level: { type: "number" },
-          blood_glucose_level: { type: "number" },
-        },
-        required: ["gender", "age", "hypertension", "heart_disease", "smoking_history", "bmi", "HbA1c_level", "blood_glucose_level"],
-      },
-    },
-  },
-  {
-    type: "function",
-    function: {
-      name: "run_heart_prediction",
-      description: "Run the heart disease prediction. Ensure all categorical values are mapped to the exact short codes.",
-      parameters: {
-        type: "object",
-        properties: {
-          Age: { type: "number" },
-          Sex: { type: "string", enum: ["M", "F"] },
-          ChestPainType: { 
-            type: "string", 
-            enum: ["ATA", "NAP", "ASY", "TA"], 
-            description: "ATA = Atypical Angina, NAP = Non-Anginal, ASY = Asymptomatic, TA = Typical Angina" 
-          },
-          RestingBP: { type: "number" },
-          Cholesterol: { type: "number" },
-          FastingBS: { type: "number", enum: [0, 1] },
-          RestingECG: { type: "string", enum: ["Normal", "ST", "LVH"] },
-          MaxHR: { type: "number" },
-          ExerciseAngina: { type: "string", enum: ["N", "Y"] },
-          Oldpeak: { type: "number" },
-          ST_Slope: { type: "string", enum: ["Up", "Flat", "Down"] },
-        },
-        required: ["Age", "Sex", "ChestPainType", "RestingBP", "Cholesterol", "FastingBS", "RestingECG", "MaxHR", "ExerciseAngina", "Oldpeak", "ST_Slope"],
-      },
-    },
-  },
-];
-
+// 1. CHAT ROUTE (Only detects intent and triggers form)
 exports.handleChat = async (req, res) => {
   try {
-    const { message, history } = req.body;
+    const { message, history = [] } = req.body;
+    const user = await User.findById(req.user.userId);
+
+    let profileContext = user?.isProfileComplete 
+      ? `User is Age ${user.age}, Gender ${user.gender}, BMI ${user.bmi}.` 
+      : "User profile is incomplete.";
 
     const messages = [
       {
         role: "system",
-        content: `You are MediScan, a friendly and empathetic health assistant.
+        content: `You are MediScan, a friendly health assistant.
+
+USER CONTEXT:
+${profileContext}
 
 RULES:
-1. If the user mentions chest pain or heart issues, use the "run_heart_prediction" tool.
-2. You must collect all 11 features. Ask 1-2 questions at a time.
-3. CRITICAL: The model only accepts specific short codes. You MUST map the user's answers to these codes:
-   - Chest Pain: "TA" (typical), "ATA" (atypical), "NAP" (non-anginal), "ASY" (asymptomatic)
-   - Sex: "M" (male) or "F" (female)
-   - RestingECG: "Normal", "ST", "LVH"
-   - ExerciseAngina: "Y" (yes) or "N" (no)
-   - ST_Slope: "Up", "Flat", "Down"
-4. Do NOT send full words for these categories. Use the codes above.
-5. IMPUTATION RULE: If the user says "I don't know" for Cholesterol, RestingBP, or MaxHR, tell them: "That's perfectly fine. I will use the average medical values for someone of your age and gender." Then immediately call the "run_heart_prediction" tool anyway (our backend will fill in the missing numbers).
-6. When giving advice after the prediction, focus on lifestyle (diet, exercise). Do not prescribe medicine.`,
+1. EMERGENCY: If the user mentions severe chest pain, difficulty breathing, or fainting, output EXACTLY: {"action": "emergency"}
+2. If they mention symptoms (thirst, chest pain, etc.), DO NOT immediately show a form. Ask 1-2 conversational follow-up questions to understand the context.
+3. Once you are confident a screening is needed, you must ask if they have lab values. Output EXACTLY: {"action": "ask_mode", "disease": "diabetes"} OR {"action": "ask_mode", "disease": "heart"}
+4. Never diagnose.`
       },
-      ...history.map((m) => ({
-        role: m.role === "bot" ? "assistant" : "user",
-        content: m.text,
-      })),
+      ...history.map((m) => ({ role: m.role === "bot" ? "assistant" : "user", content: m.text })),
       { role: "user", content: message },
     ];
 
-    // 1. Ask Groq
     const response = await groq.chat.completions.create({
       model: "openai/gpt-oss-120b",
       messages: messages,
-      tools: tools,
-      tool_choice: "auto",
-      temperature: 0.5,
+      temperature: 0.3,
     });
 
-    const responseMessage = response.choices[0].message;
+    const aiText = response.choices[0].message.content;
 
-    // 2. If the AI called a prediction tool
-    if (responseMessage.tool_calls) {
-      const toolCall = responseMessage.tool_calls[0];
-      const functionName = toolCall.function.name;
-      
-      // Extract features
-      let features = JSON.parse(toolCall.function.arguments);
-      
-      let endpoint = "";
-      let mode = "basic";
-      let diseaseName = "Diabetes";
+    const extractJSON = (text) => {
+      const match = text.match(/\{.*\}/s);
+      return match ? JSON.parse(match[0]) : null;
+    };
 
-      // Route to the correct FastAPI endpoint
-      if (functionName === "run_basic_prediction") {
-        endpoint = "/predict/diabetes/basic";
-        mode = "basic";
-      } else if (functionName === "run_complete_prediction") {
-        endpoint = "/predict/diabetes";
-        mode = "complete";
-      } else if (functionName === "run_heart_prediction") {
-        endpoint = "/predict/heart";
-        mode = "complete";
-        diseaseName = "Heart Disease";
-        
-        // 🚨 APPLY IMPUTATION FOR HEART DISEASE HERE 🚨
-        features = fillMissingValues(features);
-      }
+    const jsonAction = extractJSON(aiText);
 
-      // Call FastAPI
-      const fastApiRes = await axios.post(`${ML_SERVICE_URL}${endpoint}`, features);
-      const result = fastApiRes.data;
-
-      // Save to MongoDB
-      await Prediction.create({
-        userId: req.user.userId,
-        disease: diseaseName,
-        mode: mode,
-        symptoms: [history[0]?.text || "Chat"],
-        inputData: features,
-        prediction: Number(result.prediction),
-        probability: result.probability,
-        riskLevel: result.riskLevel,
-        modelName: result.modelName,
-        modelVersion: result.modelVersion,
-      });
-
-      // Ask AI for advice (STRICT FORMATTING)
-      const adviceRes = await groq.chat.completions.create({
-        model: "openai/gpt-oss-120b",
-        messages: [
-          ...messages,
-          responseMessage,
-          {
-            role: "tool",
-            tool_call_id: toolCall.id,
-            content: JSON.stringify(result),
-          },
-          {
-            role: "user",
-            content: `The user's risk is ${result.riskLevel}. 
-            
-            Write a short summary based on this result.
-            Then, provide exactly 4 Lifestyle Recommendations.
-            
-            FORMATTING RULES:
-            - Use bold headers (e.g., **Diet**, **Exercise**).
-            - Use bullet points for the tips.
-            - Keep each bullet point under 15 words.
-            - Do NOT write long paragraphs.
-            - Add a final one-sentence medical disclaimer.`
-          }
-        ],
-      });
-
+    if (jsonAction?.action === "emergency") {
       return res.json({
-        status: "complete",
-        reply: adviceRes.choices[0].message.content,
-        result: result,
+        status: "emergency",
+        reply: "⚠️ **EMERGENCY WARNING:** Your symptoms may indicate a life-threatening condition. **Please call emergency services (like 911 or 112) or go to the nearest emergency room immediately.** I am an AI and cannot provide emergency medical care."
       });
     }
 
-    // 3. Normal chat
+    if (jsonAction?.action === "ask_mode") {
+      return res.json({
+        status: "ask_mode",
+        disease: jsonAction.disease,
+        reply: `Based on our conversation, a ${jsonAction.disease} screening would be helpful.\n\nBefore I show you the form, **do you happen to know your recent lab values** (like cholesterol or blood glucose)? \n\nIf you have them, I can run a detailed Complete assessment. If you don't know them, no worries—I can run a Basic assessment instead.`
+      });
+    }
+
+    return res.json({ status: "chatting", reply: aiText });
+
+  } catch (error) {
+    console.error("CHAT ERROR:", error.message);
+    return res.status(500).json({ reply: "I'm having trouble connecting. Please try again." });
+  }
+};
+
+// 2. PREDICTION ROUTE (Triggered by Form Submit)
+exports.handleFormSubmit = async (req, res) => {
+  try {
+    const { disease, mode, features } = req.body;
+    
+    const user = await User.findById(req.user.userId);
+    
+    let finalFeatures = { ...features };
+    
+    // 1. Override with Profile
+    if (user && user.isProfileComplete) {
+      if (disease === "diabetes") {
+        finalFeatures.age = Number(finalFeatures.age || user.age);
+        finalFeatures.bmi = Number(finalFeatures.bmi || user.bmi);
+        finalFeatures.gender = finalFeatures.gender || user.gender;
+      } else if (disease === "heart") {
+        finalFeatures.Age = Number(finalFeatures.Age || user.age);
+        finalFeatures.Sex = finalFeatures.Sex || (user.gender === "Male" ? "M" : "F");
+      }
+    }
+
+    // 2. Apply Imputation
+    finalFeatures = fillMissingValues(finalFeatures, user);
+
+    // 👇 3. THE FINAL SAFETY NET (Force exact types)
+    if (disease === "heart") {
+      finalFeatures.Age = Number(finalFeatures.Age || 50);
+      finalFeatures.Sex = finalFeatures.Sex === "F" ? "F" : "M";
+      finalFeatures.ChestPainType = finalFeatures.ChestPainType || "ASY";
+      finalFeatures.RestingBP = Number(finalFeatures.RestingBP || 120);
+      finalFeatures.Cholesterol = Number(finalFeatures.Cholesterol || 200);
+      finalFeatures.FastingBS = Number(finalFeatures.FastingBS || 0);
+      finalFeatures.RestingECG = finalFeatures.RestingECG || "Normal";
+      finalFeatures.MaxHR = Number(finalFeatures.MaxHR || 150);
+      finalFeatures.ExerciseAngina = finalFeatures.ExerciseAngina || "N";
+      finalFeatures.Oldpeak = Number(finalFeatures.Oldpeak || 0.0);
+      finalFeatures.ST_Slope = finalFeatures.ST_Slope || "Up";
+    } else if (disease === "diabetes") {
+      finalFeatures.age = Number(finalFeatures.age || 50);
+      finalFeatures.bmi = Number(finalFeatures.bmi || 25);
+      finalFeatures.gender = finalFeatures.gender || "Female";
+      finalFeatures.hypertension = Number(finalFeatures.hypertension || 0);
+      finalFeatures.heart_disease = Number(finalFeatures.heart_disease || 0);
+      finalFeatures.smoking_history = finalFeatures.smoking_history || "never";
+      finalFeatures.HbA1c_level = Number(finalFeatures.HbA1c_level || 5.5);
+      finalFeatures.blood_glucose_level = Number(finalFeatures.blood_glucose_level || 100);
+    }
+
+    let endpoint = "";
+    if (disease === "diabetes" && mode === "basic") endpoint = "/predict/diabetes/basic";
+    if (disease === "diabetes" && mode === "complete") endpoint = "/predict/diabetes";
+    if (disease === "heart" && mode === "basic") endpoint = "/predict/heart/basic";
+    if (disease === "heart" && mode === "complete") endpoint = "/predict/heart";
+
+    const fastApiRes = await axios.post(`${ML_SERVICE_URL}${endpoint}`, finalFeatures);
+    const result = fastApiRes.data;
+
+    await Prediction.create({
+      userId: req.user.userId,
+      disease: result.disease,
+      mode: result.mode,
+      symptoms: ["Form Submission"],
+      inputData: finalFeatures,
+      prediction: Number(result.prediction),
+      probability: result.probability,
+      riskLevel: result.riskLevel,
+      modelName: result.modelName,
+      modelVersion: result.modelVersion,
+    });
+
+    const adviceRes = await groq.chat.completions.create({
+      model: "openai/gpt-oss-120b",
+      messages: [
+        {
+          role: "user",
+          content: `The user's ${disease} risk is ${result.riskLevel} (${(result.probability*100).toFixed(1)}%). 
+        Write a short summary and 4 lifestyle recommendations. Use bold headers and bullet points.`
+        }
+      ],
+    });
+
     return res.json({
-      status: "chatting",
-      reply: responseMessage.content,
+      status: "complete",
+      reply: adviceRes.choices[0].message.content,
+      result: result,
     });
 
   } catch (error) {
-    console.error("GROQ ERROR:", error.message);
-    return res.status(500).json({ reply: "I'm having a little trouble connecting right now. Could you repeat that?" });
+    console.error("FORM SUBMIT ERROR:", error.message);
+    return res.status(500).json({ reply: "Failed to process the prediction." });
   }
 };
