@@ -2,7 +2,6 @@ from pathlib import Path
 import os
 import gdown
 from typing import Literal, Optional, Union
-from symptom_analyzer.analyzer import analyzer
 import joblib
 import pandas as pd
 from fastapi import FastAPI, HTTPException
