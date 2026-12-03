@@ -17,7 +17,7 @@ const app = express();
 
 // 1. Enable CORS for Vercel and Localhost
 app.use(cors({
-  origin: ["http://localhost:5173", "https://frontendmediscan.vercel.app"],
+  origin: ["http://localhost:5173", "https://multi-disease-detection-v2.vercel.app"],
   methods: ["GET", "POST", "PUT", "DELETE"],
   credentials: true,
   exposedHeaders: ["Content-Disposition"]
