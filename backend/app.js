@@ -16,12 +16,7 @@ const app = express();
 // =========================================================
 
 // 1. Enable CORS for all origins (Testing)
-app.use(cors({
-  origin: "*", 
-  methods: ["GET", "POST", "PUT", "DELETE"],
-  credentials: true,
-  exposedHeaders: ["Content-Disposition"]
-}));
+app.use(cors()); 
 
 // 2. Parse JSON bodies
 app.use(express.json());
