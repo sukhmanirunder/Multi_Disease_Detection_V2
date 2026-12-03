@@ -172,7 +172,7 @@ exports.handleFormSubmit = async (req, res) => {
     if (disease === "heart" && mode === "basic") endpoint = "/predict/heart/basic";
     if (disease === "heart" && mode === "complete") endpoint = "/predict/heart";
 
-    const fastApiRes = await axios.post(`${ML_SERVICE_URL}${endpoint}`, finalFeatures);
+    const fastApiRes = await axios.post(`${ML_SERVICE_URL}${endpoint}`, finalFeatures,{ timeout: 90000 });
     const result = fastApiRes.data;
 
     await Prediction.create({
