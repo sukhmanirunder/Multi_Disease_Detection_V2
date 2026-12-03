@@ -13,12 +13,11 @@ from session_store import create_session, get_session, update_session, delete_se
 app = FastAPI(title="MediScan Multi-Disease API", version="2.0.0")
 
 # =========================================================
-# MODEL PATHS & DOWNLOAD (FILE-BY-FILE)
+# MODEL PATHS & DOWNLOAD
 # =========================================================
 MODELS_DIR = Path("models")
 MODELS_DIR.mkdir(exist_ok=True)
 
-# 👇 REPLACE THESE 4 IDs WITH YOUR ACTUAL GOOGLE DRIVE FILE IDs
 MODEL_FILES = {
     "diabetes_model.pkl": "125q-6N6AO24U-PojmPN0Ewv6zq4ZMVqv",
     "diabetes_basic_model.pkl": "1R2SdkKCOhyPmti-2bnZdIsAr8m7fOrEo",
@@ -35,21 +34,18 @@ for filename, file_id in MODEL_FILES.items():
         print(f"✅ Downloaded {filename}")
 
 # =========================================================
-# SAFE MODEL LOADING
+# LAZY MODEL LOADING (Fixes Memory Issue)
 # =========================================================
-def load_model(name):
+def load_model_on_demand(name):
     path = MODELS_DIR / name
     if path.exists():
-        return joblib.load(path)
+        print(f"Loading {name} into memory...")
+        # mmap_mode="r" is the secret to saving RAM. It reads from disk instead of loading fully.
+        return joblib.load(path, mmap_mode="r")
     print(f"⚠️ Warning: {name} not found")
     return None
 
-diabetes_complete_model = load_model("diabetes_model.pkl")
-diabetes_basic_model = load_model("diabetes_basic_model.pkl")
-heart_model = load_model("heart_model.pkl")
-heart_basic_model = load_model("Basic_model.pkl")
-
-print("✅ Server initialized (check warnings above)")
+print("✅ Server initialized (Models will load on first request)")
 
 # =========================================================
 # INPUT SCHEMAS
@@ -124,37 +120,41 @@ def get_basic_risk_level(probability: float) -> str:
 
 @app.post("/predict/diabetes")
 def predict_diabetes(data: DiabetesInput):
-    if diabetes_complete_model is None: raise HTTPException(500, "Model not loaded")
+    model = load_model_on_demand("diabetes_model.pkl")
+    if model is None: raise HTTPException(500, "Model not loaded")
     try:
         df = pd.DataFrame([data.model_dump()])
-        prob = float(diabetes_complete_model.predict_proba(df)[0][1])
+        prob = float(model.predict_proba(df)[0][1])
         return {"disease": "Diabetes", "mode": "complete", "prediction": int(prob >= 0.5), "probability": round(prob, 4), "riskLevel": get_risk_level(prob), "modelName": "Random Forest", "modelVersion": "1.0"}
     except Exception as e: raise HTTPException(500, str(e))
 
 @app.post("/predict/diabetes/basic")
 def predict_basic_diabetes(data: BasicDiabetesInput):
-    if diabetes_basic_model is None: raise HTTPException(500, "Model not loaded")
+    model = load_model_on_demand("diabetes_basic_model.pkl")
+    if model is None: raise HTTPException(500, "Model not loaded")
     try:
         df = pd.DataFrame([data.model_dump()])
-        prob = float(diabetes_basic_model.predict_proba(df)[0][1])
+        prob = float(model.predict_proba(df)[0][1])
         return {"disease": "Diabetes", "mode": "basic", "prediction": int(prob >= BASIC_THRESHOLD), "probability": round(prob, 4), "riskLevel": get_basic_risk_level(prob), "modelName": "Random Forest", "modelVersion": "1.0-basic"}
     except Exception as e: raise HTTPException(500, str(e))
 
 @app.post("/predict/heart")
 def predict_heart(data: HeartInput):
-    if heart_model is None: raise HTTPException(500, "Model not loaded")
+    model = load_model_on_demand("heart_model.pkl")
+    if model is None: raise HTTPException(500, "Model not loaded")
     try:
         df = pd.DataFrame([data.model_dump()])
-        prob = float(heart_model.predict_proba(df)[0][1])
+        prob = float(model.predict_proba(df)[0][1])
         return {"disease": "Heart Disease", "mode": "complete", "prediction": int(prob >= 0.5), "probability": round(prob, 4), "riskLevel": get_risk_level(prob), "modelName": "Random Forest", "modelVersion": "2.0"}
     except Exception as e: raise HTTPException(500, str(e))
 
 @app.post("/predict/heart/basic")
 def predict_basic_heart(data: BasicHeartInput):
-    if heart_basic_model is None: raise HTTPException(500, "Model not loaded")
+    model = load_model_on_demand("Basic_model.pkl")
+    if model is None: raise HTTPException(500, "Model not loaded")
     try:
         df = pd.DataFrame([data.model_dump()])
-        prob = float(heart_basic_model.predict_proba(df)[0][1])
+        prob = float(model.predict_proba(df)[0][1])
         return {"disease": "Heart Disease", "mode": "basic", "prediction": int(prob >= 0.5), "probability": round(prob, 4), "riskLevel": get_risk_level(prob), "modelName": "Random Forest", "modelVersion": "1.0-basic"}
     except Exception as e: raise HTTPException(500, str(e))
 
