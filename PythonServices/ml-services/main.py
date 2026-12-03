@@ -19,19 +19,18 @@ MODELS_DIR = Path("models")
 MODELS_DIR.mkdir(exist_ok=True)
 
 MODEL_FILES = {
-    "diabetes_model.pkl": "125q-6N6AO24U-PojmPN0Ewv6zq4ZMVqv",
-    "diabetes_basic_model.pkl": "1R2SdkKCOhyPmti-2bnZdIsAr8m7fOrEo",
-    "heart_model.pkl": "1qkyxpu7gmKWzCHjzlQjjJ7RGlGuvk2dy",
-    "Basic_model.pkl": "11ZCIvNZHeeaW9omWJJja3DwPlvFrjTt0",
+    "diabetes_model.pkl": "1MfdKAnOWZ7vqDdPkeWHNZxkdroMKRKnY",
+    "diabetes_basic_model.pkl": "1aG7X8tjcbkJ-s9TK38U6ROXG2i0nQGPH",
+    "heart_model.pkl": "1IirNW-BxoPzVCGtQxd8iJuidq9fYdlvc",
+    "Basic_model.pkl": "1_adbLSy83VGeVmspgnOoZRyaEOWOC84D",
 }
 
 for filename, file_id in MODEL_FILES.items():
     file_path = MODELS_DIR / filename
-    if not file_path.exists():
-        print(f"Downloading {filename}...")
-        url = f"https://drive.google.com/uc?id={file_id}"
-        gdown.download(url, str(file_path), quiet=False)
-        print(f"✅ Downloaded {filename}")
+    print(f"Downloading {filename}...")
+    url = f"https://drive.google.com/uc?id={file_id}"
+    gdown.download(url, str(file_path), quiet=False)
+    print(f"✅ Downloaded {filename}")
 
 # =========================================================
 # LAZY MODEL LOADING (Fixes Memory Issue)
