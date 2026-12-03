@@ -2,26 +2,42 @@ const express = require("express");
 const cors = require("cors");
 const helmet = require("helmet");
 const morgan = require("morgan");
+
 const chatRoutes = require("./routes/chatRoutes");
 const healthRoutes = require("./routes/healthRoutes");
-const authRoutes=require("./routes/authRoutes")
+const authRoutes = require("./routes/authRoutes");
 const userRoutes = require("./routes/userRoutes");
 const predictionRoutes = require("./routes/predictionRoutes");
+
 const app = express();
 
-// Middlewares
+// =========================================================
+// MIDDLEWARES
+// =========================================================
+
+// 1. Enable CORS for Vercel and Localhost
+app.use(cors({
+  origin: ["http://localhost:5173", "https://frontendmediscan.vercel.app"],
+  methods: ["GET", "POST", "PUT", "DELETE"],
+  credentials: true,
+  exposedHeaders: ["Content-Disposition"]
+}));
+
+// 2. Parse JSON bodies
 app.use(express.json());
-app.use(cors({ exposedHeaders: ["Content-Disposition"] }));
+
+// 3. Security and Logging
 app.use(helmet());
 app.use(morgan("dev"));
 
-// Routes
+// =========================================================
+// ROUTES
+// =========================================================
+
 app.use("/api/health", healthRoutes);
-app.use("/api/auth",authRoutes)
+app.use("/api/auth", authRoutes);
 app.use("/api/users", userRoutes);
 app.use("/api/predictions", predictionRoutes);
-
-// ... inside your routes section:
 app.use("/api/chat", chatRoutes);
 
 // Home Route
