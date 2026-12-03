@@ -1,8 +1,8 @@
 import axios from "axios";
 
 const api = axios.create({
-  baseURL: import.meta.env.VITE_API_URL || "https://mediscan-backend-pjjy.onrender.com/api",
-  timeout: 30000,
+   baseURL: "https://mediscan-backend-pjjy.onrender.com/api",
+  timeout: 60000,
 });
 
 // Before every request, attach the JWT if we have one
