@@ -15,8 +15,13 @@ const app = express();
 // MIDDLEWARES
 // =========================================================
 
-// 1. Enable CORS for Vercel and Localhost
-app.use(cors());
+// 1. Enable CORS for all origins (Testing)
+app.use(cors({
+  origin: "*", 
+  methods: ["GET", "POST", "PUT", "DELETE"],
+  credentials: true,
+  exposedHeaders: ["Content-Disposition"]
+}));
 
 // 2. Parse JSON bodies
 app.use(express.json());
