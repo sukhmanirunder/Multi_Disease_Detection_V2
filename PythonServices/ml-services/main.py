@@ -13,21 +13,26 @@ from session_store import create_session, get_session, update_session, delete_se
 app = FastAPI(title="MediScan Multi-Disease API", version="2.0.0")
 
 # =========================================================
-# MODEL PATHS & DOWNLOAD
+# MODEL PATHS & DOWNLOAD (FILE-BY-FILE)
 # =========================================================
 MODELS_DIR = Path("models")
 MODELS_DIR.mkdir(exist_ok=True)
 
-GDRIVE_FOLDER_ID = "1w9CROJ89psfbBTFvrwWxH9eyitqQXkQ6"
+# 👇 REPLACE THESE 4 IDs WITH YOUR ACTUAL GOOGLE DRIVE FILE IDs
+MODEL_FILES = {
+    "diabetes_model.pkl": "125q-6N6AO24U-PojmPN0Ewv6zq4ZMVqv",
+    "diabetes_basic_model.pkl": "1R2SdkKCOhyPmti-2bnZdIsAr8m7fOrEo",
+    "heart_model.pkl": "1qkyxpu7gmKWzCHjzlQjjJ7RGlGuvk2dy",
+    "Basic_model.pkl": "11ZCIvNZHeeaW9omWJJja3DwPlvFrjTt0",
+}
 
-try:
-    if not (MODELS_DIR / "diabetes_model.pkl").exists():
-        print("Downloading models from Google Drive...")
-        url = f"https://drive.google.com/drive/folders/{GDRIVE_FOLDER_ID}"
-        gdown.download_folder(url, output=str(MODELS_DIR), quiet=False, use_cookies=False)
-        print("Models downloaded!")
-except Exception as e:
-    print(f"⚠️ Download failed: {e}")
+for filename, file_id in MODEL_FILES.items():
+    file_path = MODELS_DIR / filename
+    if not file_path.exists():
+        print(f"Downloading {filename}...")
+        url = f"https://drive.google.com/uc?id={file_id}"
+        gdown.download(url, str(file_path), quiet=False)
+        print(f"✅ Downloaded {filename}")
 
 # =========================================================
 # SAFE MODEL LOADING
